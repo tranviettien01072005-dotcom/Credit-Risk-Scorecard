@@ -137,10 +137,17 @@ def write_validation_report(
     vif_df: pd.DataFrame | None = None,
     logit_diag: dict[str, Any] | None = None,
     bootstrap_ci_df: pd.DataFrame | None = None,
+    paired_tests_df: pd.DataFrame | None = None,
     calibrator_df: pd.DataFrame | None = None,
     cost_cutoff_df: pd.DataFrame | None = None,
+    economic_comparison_df: pd.DataFrame | None = None,
+    prior_correction_df: pd.DataFrame | None = None,
+    risk_grade_ci_df: pd.DataFrame | None = None,
     stress_df: pd.DataFrame | None = None,
     fairness_audit: dict[str, Any] | None = None,
+    rounding_summary: dict[str, Any] | None = None,
+    shap_audit: dict[str, Any] | None = None,
+    selected_cutoff_info: dict[str, Any] | None = None,
 ) -> Path:
     """Write an executive-ready Credit Risk Data Science Validation Report in Markdown + JSON metrics."""
     reports_dir = output_dir / "reports"
@@ -157,46 +164,59 @@ def write_validation_report(
     gate_df = pd.DataFrame(quality_gate_results)
 
     sections = [
-        "# Credit Risk Scorecard — Data Science Validation Report",
+        "# Credit Risk Scorecard — Scientific Validation Report",
         "",
         f"**Overall Quality Gate Verdict:** `{verdict}`",
         "",
-        "> **Scope & Governance Notice:** Evaluated on FICO HELOC (OpenML #45026, 10,000 applications). "
-        "No timestamp column exists for true Out-of-Time (OOT) validation, and no protected demographic attributes "
-        "exist in the dataset. Expected Loss / Profit scenarios use explicit parameterized retail banking assumptions.",
+        "> **Methodological & Governance Disclosure:** Evaluated on FICO HELOC (OpenML #45026, 10,000 applications, "
+        "50% sample default rate). No application timestamp exists for true Out-of-Time (OOT) validation, and no "
+        "protected demographic attributes exist. Because the 20% Test partition has been observed across iterative "
+        "development cycles, it serves as a **regression evaluation benchmark** rather than an untouched blind holdout. "
+        "No claim of Basel/IFRS 9 compliance is made.",
         "",
-        "## 1. Dataset & Data Quality Overview",
+        "## 1. Dataset & Data Quality Audit",
         "",
         f"- **Total observations:** {data_summary['n_rows']:,}",
         f"- **Candidate features:** {data_summary['n_features']}",
         f"- **Observed default rate:** {data_summary['default_rate']:.2%}",
-        f"- **Missing cell rate:** {data_summary['missing_cell_rate']:.2%}",
+        f"- **Missing NaN cell rate:** {data_summary['missing_cell_rate']:.2%}",
         f"- **Credit bureau special code cell rate (`-9`, `-8`, `-7`):** {data_summary['special_code_cell_rate']:.2%}",
+        f"- **All-`-9` No-Bureau-Record rows:** {data_summary.get('all_neg9_no_bureau_rows', 'N/A')} | "
+        f"**Non-special duplicate feature rows:** {data_summary.get('non_special_duplicate_feature_rows', 'N/A')} | "
+        f"**Unseen negative codes:** {data_summary.get('unseen_negative_codes', [])}",
         "",
         "## 2. Quality Gates Summary",
         "",
         _df_to_markdown(gate_df),
         "",
-        "## 3. Champion vs Challenger Benchmark (Train / Validation / Locked Test)",
+        "## 3. Champion vs Challenger Benchmark (6 Models — Train / Validation / Test)",
         "",
         _df_to_markdown(benchmark_df),
         "",
     ]
 
+    if paired_tests_df is not None:
+        sections += [
+            "## 4. Paired Statistical Significance Tests (DeLong AUC & Paired Bootstrap B=2000)",
+            "",
+            _df_to_markdown(paired_tests_df),
+            "",
+        ]
+
     if bootstrap_ci_df is not None:
         sections += [
-            "## 4. Champion Test Set Bootstrap 95% Confidence Intervals",
+            "## 5. Champion Test Set Bootstrap 95% Confidence Intervals (B=2000)",
             "",
             _df_to_markdown(bootstrap_ci_df),
             "",
         ]
 
     sections += [
-        "## 5. Feature Selection (IV, WoE Correlation & Suppressor Pruning)",
+        "## 6. Feature Selection (IV, WoE Correlation & Suppressor Pruning — Train Only)",
         "",
         _df_to_markdown(feature_selection_table),
         "",
-        "## 6. Statistical & Regression Diagnostics",
+        "## 7. Statistical & Regression Diagnostics",
         "",
         _df_to_markdown(reg_display),
         "",
@@ -207,6 +227,7 @@ def write_validation_report(
             f"- **Statsmodels MLE Log-Likelihood:** `{logit_diag['log_likelihood']}` (Null: `{logit_diag['null_log_likelihood']}`)",
             f"- **McFadden Pseudo-R²:** `{logit_diag['mcfadden_pseudo_r2']}` | **AIC:** `{logit_diag['aic']}` | **BIC:** `{logit_diag['bic']}`",
             f"- **Likelihood Ratio Test:** `LLR = {logit_diag['llr_statistic']}`, `p = {logit_diag['llr_p_value']:.2e}`",
+            f"- **Post-Selection Inference Note:** {logit_diag.get('post_selection_note', '')}",
             "",
         ]
 
@@ -218,14 +239,34 @@ def write_validation_report(
             "",
         ]
 
+    if rounding_summary is not None:
+        sections += [
+            "### Score–PD Mathematical Consistency & Rounding Audit",
+            "",
+            f"- `mean_diff = {rounding_summary['mean_diff_pts']} pts`, "
+            f"`max_abs_diff = {rounding_summary['max_abs_diff_pts']} pts` "
+            f"(theoretical bound: `±{rounding_summary['theoretical_max_bound_pts']} pts`), "
+            f"`corr(int_score, exact_score) = {rounding_summary['score_exact_corr']}`",
+            "",
+        ]
+
+    if shap_audit is not None:
+        sections += [
+            "### SHAP Additivity Verification",
+            "",
+            f"- **Champion LinearExplainer:** max prob error = `{shap_audit['champion_max_prob_abs_error']:.2e}` (`exact={shap_audit['champion_additive_exact']}`)",
+            f"- **Challenger TreeExplainer:** max prob error = `{shap_audit['challenger_max_prob_abs_error']:.2e}` (`exact={shap_audit['challenger_additive_exact']}`)",
+            "",
+        ]
+
     sections += [
-        "## 7. Population Stability (Train vs Test PSI)",
+        "## 8. Population Stability (Train vs Test PSI)",
         "",
         f"- **Master Scale Score PSI:** `{score_psi['psi']:.4f}` (`{score_psi['status']}`)",
         "",
         _df_to_markdown(feature_psi_df),
         "",
-        "## 8. Decile Calibration & Rank Ordering (Test Set)",
+        "## 9. Calibration, Risk-Grade Validation (Wilson 95% CI) & PD Prior Correction",
         "",
         _df_to_markdown(calibration_df),
         "",
@@ -233,22 +274,54 @@ def write_validation_report(
 
     if calibrator_df is not None:
         sections += [
-            "### PD Calibration Benchmark (Fitted on Val → Evaluated on Locked Test)",
+            "### PD Calibration Benchmark (Fitted on Val → Evaluated on Test)",
             "",
             _df_to_markdown(calibrator_df),
             "",
         ]
 
+    if risk_grade_ci_df is not None:
+        sections += [
+            "### Risk-Grade Monotonicity with Wilson 95% Confidence Intervals",
+            "",
+            _df_to_markdown(risk_grade_ci_df),
+            "",
+        ]
+
+    if prior_correction_df is not None:
+        sections += [
+            "### PD Prior Correction Scenarios (50% Sample Prior → Production Retail Priors)",
+            "",
+            _df_to_markdown(prior_correction_df),
+            "",
+        ]
+
     sections += [
-        "## 9. Credit Cutoff Strategy & Cost-Sensitive Expected Loss (Test Set)",
+        "## 10. Val-Locked Cutoff Strategy & Cross-Model Economic Comparison",
         "",
+    ]
+    if selected_cutoff_info is not None:
+        sections.append(
+            f"- **Val-Selected Optimal Policy:** `{selected_cutoff_info['policy']}` "
+            f"(Val Expected Profit = `${selected_cutoff_info['val_expected_profit_per_app_usd']}/app`, "
+            f"Val Approval Rate = `{selected_cutoff_info['val_approval_rate']:.2%}`)"
+        )
+        sections.append("")
+
+    if economic_comparison_df is not None:
+        sections += [
+            _df_to_markdown(economic_comparison_df),
+            "",
+        ]
+
+    sections += [
         _df_to_markdown(cost_cutoff_df if cost_cutoff_df is not None else cutoff_df),
         "",
     ]
 
     if stress_df is not None:
         sections += [
-            "## 10. Macroeconomic Stress Testing (Test Set)",
+            "## 11. Feature-Level Adverse Sensitivity Testing (Not Macroeconomic Stress Testing)",
             "",
             _df_to_markdown(stress_df),
             "",
@@ -256,7 +329,7 @@ def write_validation_report(
 
     if fairness_audit is not None:
         sections += [
-            "## 11. Fairness & Thin-File Segment Parity Audit",
+            "## 12. Fairness & Thin-File Segment Audit (Discrimination, Calibration & Decisions)",
             "",
             f"- **Note:** {fairness_audit['fairness_scope_note']}",
             f"- **Thin-File vs Standard Approval Ratio:** `{fairness_audit['thin_vs_standard_approval_ratio']}`",
@@ -266,11 +339,11 @@ def write_validation_report(
         ]
 
     sections += [
-        "## 12. Sample Applicant Scoring & Reason Codes (Test Set)",
+        "## 13. Sample Applicant Scoring & Reason Codes (Test Set)",
         "",
         _df_to_markdown(sample_decisions_df),
         "",
-        "## 13. Scorecard Points Table (PDO Master Scale)",
+        "## 14. Scorecard Points Table (PDO Master Scale)",
         "",
         _df_to_markdown(scorecard_points_df[["feature", "bin_index", "map", "woe", "coef", "Points"]].head(40)),
         "",
@@ -285,9 +358,15 @@ def write_validation_report(
         "verdict": verdict,
         "data_summary": data_summary,
         "score_psi": score_psi,
+        "selected_cutoff": {k: v for k, v in (selected_cutoff_info or {}).items() if k != "val_table"},
+        "rounding_summary": rounding_summary,
+        "shap_audit": shap_audit,
         "benchmark": benchmark_df.to_dict(orient="records"),
+        "paired_tests": paired_tests_df.to_dict(orient="records") if paired_tests_df is not None else [],
         "quality_gates": quality_gate_results,
     }
-    (output_dir / "validation_metrics.json").write_text(json.dumps(metrics_payload, indent=2), encoding="utf-8")
+    (output_dir / "validation_metrics.json").write_text(
+        json.dumps(metrics_payload, indent=2, default=str), encoding="utf-8"
+    )
 
     return report_path

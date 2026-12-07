@@ -43,13 +43,14 @@ quality_gates:
   max_score_psi: 0.25
 
 tuning:
-  optuna_trials: 10
+  optuna_trials: 15
   cv_splits: 5
+  bootstrap_resamples: 2000
 
 business:
   ead_usd: 10000.0
   lgd: 0.45
   profit_margin_good: 0.12
-  approval_cutoff: 610
+  approval_cutoff: auto  # Selected strictly on Validation set (Val-optimal policy locked before Test evaluation)
 
 output_dir: artifacts

@@ -192,17 +192,22 @@ class ScoreCardPoints(TransformerMixin, BaseEstimator):
         return self.scorecard
 
     def transform(self, X):
-        """Transform the features to the points."""
+        """Transform the features to the points, failing loudly if any bucket has no mapped points."""
         X_buckets = self.skorecard_model.pipeline_.named_steps["bucketer"].transform(X)
 
-        bin_points = pd.concat(
-            [
-                X_buckets[feat].map(self.points_mapper[feat])
-                for feat in self.points_mapper.keys()
-                if feat != "Intercept"
-            ],
-            axis=1,
-        )
+        mapped_cols = []
+        for feat in self.points_mapper.keys():
+            if feat == "Intercept":
+                continue
+            pts_series = X_buckets[feat].map(self.points_mapper[feat])
+            if pts_series.isna().any():
+                unmapped = sorted(X_buckets.loc[pts_series.isna(), feat].unique().tolist())
+                raise ValueError(
+                    f"Unmapped bucket IDs {unmapped} encountered for feature '{feat}' in ScoreCardPoints.transform()."
+                )
+            mapped_cols.append(pts_series)
+
+        bin_points = pd.concat(mapped_cols, axis=1)
         bin_points.index = X.index
 
         return bin_points

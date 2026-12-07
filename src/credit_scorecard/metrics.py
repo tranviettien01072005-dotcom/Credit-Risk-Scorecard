@@ -1,4 +1,4 @@
-"""Credit risk validation metrics: AUC, Gini, KS, PSI, Calibration, and Cutoff strategy."""
+"""Credit risk validation metrics: AUC, Gini, KS, AP vs Trapezoidal PR-AUC, Brier, ECE, PSI, Calibration & Cutoff."""
 
 from __future__ import annotations
 
@@ -6,7 +6,19 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score, roc_curve
+from sklearn.metrics import (
+    auc as sklearn_auc,
+)
+from sklearn.metrics import (
+    average_precision_score,
+    brier_score_loss,
+    log_loss,
+    precision_recall_curve,
+    roc_auc_score,
+    roc_curve,
+)
+
+from credit_scorecard.math_reference import calibration_metrics_reference, psi_reference
 
 
 def compute_ks_statistic(y_true: np.ndarray | pd.Series, y_prob: np.ndarray | pd.Series) -> tuple[float, float]:
@@ -27,49 +39,46 @@ def compute_ece(
     n_bins: int = 10,
 ) -> float:
     """Compute Expected Calibration Error (ECE) across equal-width probability bins."""
-    y_arr = np.asarray(y_true, dtype=int)
-    p_arr = np.clip(np.asarray(y_prob, dtype=float), 0.0, 1.0)
-    edges = np.linspace(0.0, 1.0, n_bins + 1)
-    ece = 0.0
-    n = max(len(y_arr), 1)
-    for i in range(n_bins):
-        mask = (p_arr >= edges[i]) & (p_arr <= edges[i + 1] if i == n_bins - 1 else p_arr < edges[i + 1])
-        if mask.any():
-            ece += (mask.sum() / n) * abs(y_arr[mask].mean() - p_arr[mask].mean())
-    return float(ece)
+    return float(calibration_metrics_reference(y_true, y_prob, n_bins=n_bins)["ece"])
 
 
 def compute_classification_metrics(
     y_true: np.ndarray | pd.Series,
     y_prob: np.ndarray | pd.Series,
 ) -> dict[str, float]:
-    """Compute standard banking credit risk discrimination & calibration metrics."""
+    """Compute discrimination & calibration metrics, explicitly distinguishing AP vs trapezoidal PR-AUC."""
     y_true_arr = np.asarray(y_true, dtype=int)
     y_prob_arr = np.clip(np.asarray(y_prob, dtype=float), 1e-7, 1.0 - 1e-7)
 
-    auc = float(roc_auc_score(y_true_arr, y_prob_arr))
-    gini = 2.0 * auc - 1.0
-    pr_auc = float(average_precision_score(y_true_arr, y_prob_arr))
+    roc_auc = float(roc_auc_score(y_true_arr, y_prob_arr))
+    gini = 2.0 * roc_auc - 1.0
+    avg_prec = float(average_precision_score(y_true_arr, y_prob_arr))
+    prec_curve, rec_curve, _ = precision_recall_curve(y_true_arr, y_prob_arr)
+    pr_auc_trapz = float(sklearn_auc(rec_curve, prec_curve))
+
     ks, ks_threshold = compute_ks_statistic(y_true_arr, y_prob_arr)
     brier = float(brier_score_loss(y_true_arr, y_prob_arr))
     ll = float(log_loss(y_true_arr, y_prob_arr))
-    ece = compute_ece(y_true_arr, y_prob_arr)
+    cal = calibration_metrics_reference(y_true_arr, y_prob_arr)
 
     return {
-        "roc_auc": round(auc, 4),
+        "roc_auc": round(roc_auc, 4),
         "gini": round(gini, 4),
-        "pr_auc": round(pr_auc, 4),
+        "average_precision": round(avg_prec, 4),
+        "pr_auc_trapezoidal": round(pr_auc_trapz, 4),
         "ks": round(ks, 4),
         "ks_threshold": round(ks_threshold, 4),
         "brier_score": round(brier, 4),
         "log_loss": round(ll, 4),
-        "ece": round(ece, 4),
+        "ece": round(cal["ece"], 4),
+        "cal_intercept": round(cal["calibration_intercept_citl"], 4),
+        "cal_slope": round(cal["calibration_slope"], 4),
         "default_rate": round(float(np.mean(y_true_arr)), 4),
     }
 
 
 def psi_status(psi_value: float) -> str:
-    """Classify PSI value using standard banking stability thresholds."""
+    """Classify PSI value using standard monitoring thresholds (<0.10 Stable, 0.10-0.25 Monitor, >=0.25 Drift)."""
     if psi_value < 0.10:
         return "Stable"
     if psi_value < 0.25:
@@ -84,26 +93,9 @@ def compute_psi_score(
     n_bins: int = 10,
     epsilon: float = 1e-6,
 ) -> dict[str, Any]:
-    """Compute Population Stability Index (PSI) between expected (train) and actual (test/OOT) score distributions."""
-    exp_arr = np.asarray(expected, dtype=float)
-    act_arr = np.asarray(actual, dtype=float)
-
-    quantiles = np.linspace(0.0, 1.0, n_bins + 1)
-    edges = np.unique(np.quantile(exp_arr, quantiles))
-    if len(edges) < 2:
-        return {"psi": 0.0, "status": "Stable"}
-
-    edges[0] = -np.inf
-    edges[-1] = np.inf
-
-    exp_counts, _ = np.histogram(exp_arr, bins=edges)
-    act_counts, _ = np.histogram(act_arr, bins=edges)
-
-    exp_pct = np.clip(exp_counts / max(len(exp_arr), 1), epsilon, None)
-    act_pct = np.clip(act_counts / max(len(act_arr), 1), epsilon, None)
-
-    psi_val = float(np.sum((act_pct - exp_pct) * np.log(act_pct / exp_pct)))
-    return {"psi": round(psi_val, 4), "status": psi_status(psi_val)}
+    """Compute PSI between expected and actual distributions (safe on constant & zero-frequency bins)."""
+    res = psi_reference(expected, actual, n_bins=n_bins, epsilon=epsilon)
+    return {"psi": res["psi"], "status": res["status"]}
 
 
 def compute_calibration_table(

@@ -1,4 +1,4 @@
-"""Data loading, stratified splitting, and credit-bureau special value handling."""
+"""Data loading, strict validation, stratified splitting, and credit-bureau special value handling."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def load_dataset(
     *,
     invert_target: bool = False,
 ) -> tuple[pd.DataFrame, pd.Series]:
-    """Load credit risk dataset from CSV or gzipped CSV and validate binary target (1 = Default/Bad)."""
+    """Load credit risk dataset and strictly validate target BEFORE casting to int."""
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"Dataset not found at {file_path}")
@@ -38,11 +38,18 @@ def load_dataset(
     if target_col not in df.columns:
         raise ValueError(f"Target column '{target_col}' not found in dataset columns: {list(df.columns)}")
 
-    y = df[target_col].astype(int)
-    unique_vals = set(y.unique())
-    if not unique_vals.issubset({0, 1}) or len(unique_vals) < 2:
-        raise ValueError(f"Target column '{target_col}' must be binary {{0, 1}}, got {unique_vals}")
+    raw_y = df[target_col]
+    if raw_y.isna().any():
+        raise ValueError(f"Target column '{target_col}' contains {int(raw_y.isna().sum())} missing values.")
+    if not pd.api.types.is_numeric_dtype(raw_y):
+        raise ValueError(f"Target column '{target_col}' must be numeric binary {{0, 1}}, got dtype {raw_y.dtype}.")
+    unique_raw = set(raw_y.unique().tolist())
+    if not unique_raw.issubset({0, 1, 0.0, 1.0}) or len({int(v) for v in unique_raw}) < 2:
+        raise ValueError(
+            f"Target column '{target_col}' must contain strictly binary values {{0, 1}}, got {unique_raw}."
+        )
 
+    y = raw_y.astype(int)
     if invert_target:
         y = 1 - y
 
@@ -78,8 +85,11 @@ def split_dataset(
     )
 
 
-def build_specials_dict(X: pd.DataFrame, special_codes: dict[str, list[Any]] | None) -> dict[str, dict[str, list[Any]]]:
-    """Build skorecard-compatible per-column specials dictionary for codes present in X."""
+def build_specials_dict(
+    X: pd.DataFrame,
+    special_codes: dict[str, list[Any]] | None,
+) -> dict[str, dict[str, list[Any]]]:
+    """Build skorecard-compatible per-column specials dictionary using only codes present in X (fit on train only)."""
     if not special_codes:
         return {}
 
@@ -101,10 +111,18 @@ def summarize_data_quality(
     y: pd.Series,
     special_codes: dict[str, list[Any]] | None = None,
 ) -> dict[str, Any]:
-    """Compute basic banking data quality statistics."""
+    """Compute banking data quality & integrity audit (duplicates, missing, known & unseen negative codes)."""
     flat_specials = [v for vals in (special_codes or {}).values() for v in vals]
+    known_special_set = set(flat_specials)
     special_rate = float(X.isin(flat_specials).to_numpy().mean()) if flat_specials else 0.0
     missing_rate = float(X.isna().to_numpy().mean())
+
+    num_vals = X.select_dtypes(include=[np.number]).to_numpy()
+    unseen_negatives = sorted({float(v) for v in num_vals[num_vals < 0] if v not in known_special_set})
+
+    all_neg9_mask = (X == -9).all(axis=1)
+    n_all_neg9 = int(all_neg9_mask.sum())
+    n_dup_non_neg9 = int(X.loc[~all_neg9_mask].duplicated().sum())
 
     return {
         "n_rows": int(len(X)),
@@ -112,4 +130,7 @@ def summarize_data_quality(
         "default_rate": float(np.mean(y)),
         "missing_cell_rate": missing_rate,
         "special_code_cell_rate": special_rate,
+        "all_neg9_no_bureau_rows": n_all_neg9,
+        "non_special_duplicate_feature_rows": n_dup_non_neg9,
+        "unseen_negative_codes": unseen_negatives,
     }

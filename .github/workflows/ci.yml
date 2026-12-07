@@ -28,10 +28,10 @@ jobs:
         run: uv sync --python 3.13 --extra dev
 
       - name: Ruff lint
-        run: uv run ruff check src/credit_scorecard tests/test_credit_scorecard_pipeline.py
+        run: uv run ruff check src/credit_scorecard tests/test_credit_scorecard_pipeline.py tests/test_math_reference.py
 
       - name: Ruff format check
-        run: uv run ruff format --check src/credit_scorecard tests/test_credit_scorecard_pipeline.py
+        run: uv run ruff format --check src/credit_scorecard tests/test_credit_scorecard_pipeline.py tests/test_math_reference.py
 
   test:
     name: Test Suite (Python ${{ matrix.python-version }})

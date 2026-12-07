@@ -85,7 +85,7 @@ jobs:
         run: uv run python -m credit_scorecard.cli train --config configs/scorecard_config.yaml
 
       - name: Upload Model Validation Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: model-validation-report
           path: |

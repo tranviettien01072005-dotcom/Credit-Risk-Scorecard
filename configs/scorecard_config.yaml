@@ -1,5 +1,5 @@
 dataset:
-  path: data/fico_heloc.csv.gz
+  path: data/raw/fico_heloc.csv.gz
   target_col: RiskPerformance
   invert_target: true  # In OpenML FICO HELOC (45026), RiskPerformance=1 is Good; invert so 1=Bad/Default
   special_codes:

@@ -28,10 +28,10 @@ jobs:
         run: uv sync --python 3.13 --extra dev
 
       - name: Ruff lint
-        run: uv run ruff check credit_scorecard tests/test_credit_scorecard.py
+        run: uv run ruff check src/credit_scorecard tests/test_credit_scorecard_pipeline.py
 
       - name: Ruff format check
-        run: uv run ruff format --check credit_scorecard tests/test_credit_scorecard.py
+        run: uv run ruff format --check src/credit_scorecard tests/test_credit_scorecard_pipeline.py
 
   test:
     name: Test Suite (Python ${{ matrix.python-version }})
@@ -57,8 +57,8 @@ jobs:
       - name: Run pytest with coverage
         run: |
           uv run pytest \
-            --ignore=tests/test_docstring.py \
-            --ignore=tests/test_manual_bucketer_app.py \
+            --ignore=tests/core/test_docstring.py \
+            --ignore=tests/core/test_manual_bucketer_app.py \
             --cov=credit_scorecard \
             --cov=skorecard \
             --cov-report=term-missing

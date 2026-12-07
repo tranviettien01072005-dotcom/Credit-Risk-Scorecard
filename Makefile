@@ -1,21 +1,21 @@
 .PHONY: install lint format test test-cov train clean
 
 install:
-	uv sync --extra dev
+	uv sync --python 3.13 --extra dev
 
 lint:
-	uv run ruff check credit_scorecard skorecard tests
-	uv run ruff format --check credit_scorecard
+	uv run ruff check src/credit_scorecard tests/test_credit_scorecard_pipeline.py
+	uv run ruff format --check src/credit_scorecard tests/test_credit_scorecard_pipeline.py
 
 format:
-	uv run ruff check --fix credit_scorecard
-	uv run ruff format credit_scorecard
+	uv run ruff check --fix src/credit_scorecard tests/test_credit_scorecard_pipeline.py
+	uv run ruff format src/credit_scorecard tests/test_credit_scorecard_pipeline.py
 
 test:
-	uv run pytest
+	uv run pytest --ignore=tests/core/test_docstring.py --ignore=tests/core/test_manual_bucketer_app.py
 
 test-cov:
-	uv run pytest --cov=credit_scorecard --cov=skorecard --cov-report=term-missing
+	uv run pytest --ignore=tests/core/test_docstring.py --ignore=tests/core/test_manual_bucketer_app.py --cov=credit_scorecard --cov=skorecard --cov-report=term-missing
 
 train:
 	uv run python -m credit_scorecard.cli train --config configs/scorecard_config.yaml

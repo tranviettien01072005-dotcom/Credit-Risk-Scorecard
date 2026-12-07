@@ -45,6 +45,7 @@ dev = [
 credit-scorecard = "credit_scorecard.cli:main"
 
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["skorecard*", "credit_scorecard*"]
 
 [tool.setuptools.package-data]

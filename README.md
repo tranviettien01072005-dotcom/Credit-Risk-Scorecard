@@ -21,7 +21,7 @@ Strict **60% Train / 20% Validation / 20% Locked Test** protocol (all feature se
 - **Statistical Rigor:** All 13 final WoE features have **strictly positive coefficients** (0 suppressors), **VIF < 5.0** (max `4.297`), `McFadden Pseudo-R² = 0.2307`, and `Hosmer-Lemeshow p = 0.4415` (naturally well-calibrated without needing post-hoc Platt/Isotonic distortion).
 - **Macro Stress Testing:** Under Severe Recession shocks, Mean PD jumps `+1,226 bps`, Expected Loss increases `+52.08%`, and Score PSI reaches `0.2737 (Drift)`.
 
-Full executive analysis: **[docs/DATA_SCIENCE_REPORT.md](docs/DATA_SCIENCE_REPORT.md)**.
+Full executive analysis: **[reports/credit_risk_research_report.md](reports/credit_risk_research_report.md)**.
 
 ---
 
@@ -40,22 +40,29 @@ All 4 Jupyter notebooks reuse `credit_scorecard/` (zero duplicate code) and are 
 
 ```text
 ├── configs/scorecard_config.yaml         # Reproducible YAML config (binning, IV/corr, PDO, Optuna, business assumptions)
-├── sql/credit_risk_analytics.sql         # DuckDB SQL analytics (CTEs, JOINs, Window Functions)
-├── credit_scorecard/                     # Research & modeling package
-│   ├── data.py                           # Stratified 60/20/20 split, target alignment, special-code handling
-│   ├── sql_analytics.py                  # DuckDB SQL suite runner
-│   ├── statistics.py                     # Mann-Whitney U / KS + FDR, VIF, statsmodels Logit, Hosmer-Lemeshow, Bootstrap CIs
-│   ├── metrics.py                        # AUC, Gini, KS, PR-AUC, Brier, Log Loss, ECE, PSI, Calibration & Cutoff tables
-│   ├── modeling.py                       # Baseline LR, Champion WoE Scorecard (suppressor pruning), Optuna XGBoost/LightGBM, Ablation
-│   ├── explainability.py                 # SHAP (Linear & Tree), PDP & ICE
-│   ├── decisioning.py                    # PD Calibration, Cost-Sensitive Expected Loss, Stress Testing, Fairness Audit
-│   ├── reporting.py                      # Automated Markdown validation report + interactive Plotly diagnostics
-│   └── cli.py                            # End-to-end CLI & quality gates
+├── data/
+│   └── raw/fico_heloc.csv.gz             # FICO HELOC dataset (OpenML #45026, 10,000 rows, 22 features)
 ├── notebooks/                            # 4 executed Jupyter research notebooks
-├── data/fico_heloc.csv.gz                # FICO HELOC dataset (OpenML #45026, 10,000 rows, 22 features)
-├── skorecard/                            # Modernized & bug-fixed bucketing/scorecard engine (Python 3.13, sklearn 1.6, pandas 2.3)
-├── docs/DATA_SCIENCE_REPORT.md           # Technical Data Science & Business Recommendations report
-├── tests/                                # Unit, integration, sklearn-compat & model quality tests
+├── reports/
+│   └── credit_risk_research_report.md    # Technical Data Science & Business Recommendations report
+├── sql/
+│   └── credit_risk_analytics.sql         # DuckDB SQL analytics (CTEs, JOINs, Window Functions)
+├── src/
+│   ├── credit_scorecard/                 # Main Data Science & Modeling package
+│   │   ├── data.py                       # Stratified 60/20/20 split, target alignment, special-code handling
+│   │   ├── sql_analytics.py              # DuckDB SQL suite runner
+│   │   ├── statistics.py                 # Mann-Whitney U / KS + FDR, VIF, statsmodels Logit, Hosmer-Lemeshow, Bootstrap CIs
+│   │   ├── metrics.py                    # AUC, Gini, KS, PR-AUC, Brier, Log Loss, ECE, PSI, Calibration & Cutoff tables
+│   │   ├── modeling.py                   # Baseline LR, Champion WoE Scorecard (suppressor pruning), Optuna XGBoost/LightGBM, Ablation
+│   │   ├── explainability.py             # SHAP (Linear & Tree), PDP & ICE
+│   │   ├── decisioning.py                # PD Calibration, Cost-Sensitive Expected Loss, Stress Testing, Fairness Audit
+│   │   ├── reporting.py                  # Automated Markdown validation report + interactive Plotly diagnostics
+│   │   └── cli.py                        # End-to-end CLI & quality gates
+│   └── skorecard/                        # Modernized & bug-fixed bucketing/scorecard engine (Python 3.13, sklearn 1.6, pandas 2.3)
+├── tests/
+│   ├── test_credit_scorecard_pipeline.py # DS unit, integration, XAI, stress-testing & quality-gate tests
+│   └── core/                             # Clean snake_case core engine & sklearn compatibility tests
+├── docs/                                 # Reference API documentation & tutorials
 └── .github/workflows/ci.yml              # GitHub Actions CI: Ruff lint → Matrix Pytest (3.12/3.13) → Model Validation Gate
 ```
 
@@ -73,11 +80,11 @@ uv sync --python 3.13 --extra dev
 uv run python -m credit_scorecard.cli train --config configs/scorecard_config.yaml
 
 # Run full unit & integration test suite
-uv run pytest --ignore=tests/test_docstring.py --ignore=tests/test_manual_bucketer_app.py
+uv run pytest --ignore=tests/core/test_docstring.py --ignore=tests/core/test_manual_bucketer_app.py
 
 # Run Ruff lint & format check
-uv run ruff check credit_scorecard tests/test_credit_scorecard.py
-uv run ruff format --check credit_scorecard tests/test_credit_scorecard.py
+uv run ruff check src/credit_scorecard tests/test_credit_scorecard_pipeline.py
+uv run ruff format --check src/credit_scorecard tests/test_credit_scorecard_pipeline.py
 ```
 
 ---

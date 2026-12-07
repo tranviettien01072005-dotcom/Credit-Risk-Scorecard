@@ -43,7 +43,7 @@ from credit_scorecard.statistics import (
 
 def test_load_fico_heloc_target_direction():
     """Verify FICO HELOC target inversion sets 1=Default (higher ExternalRiskEstimate -> lower default rate)."""
-    X, y = load_dataset("data/fico_heloc.csv.gz", "RiskPerformance", invert_target=True)
+    X, y = load_dataset("data/raw/fico_heloc.csv.gz", "RiskPerformance", invert_target=True)
     assert X.shape == (10000, 22)
     assert set(y.unique()) == {0, 1}
 
@@ -55,7 +55,7 @@ def test_load_fico_heloc_target_direction():
 
 def test_split_and_specials():
     """Verify stratified 60/20/20 split and credit bureau special code extraction."""
-    X, y = load_dataset("data/fico_heloc.csv.gz", "RiskPerformance", invert_target=True)
+    X, y = load_dataset("data/raw/fico_heloc.csv.gz", "RiskPerformance", invert_target=True)
     split = split_dataset(X, y, val_size=0.20, test_size=0.20, random_state=42)
 
     assert len(split.X_train) == 6000
@@ -138,7 +138,7 @@ def test_end_to_end_pipeline_and_quality_gates(tmp_path: Path):
 
 def test_sql_analytics_and_statistics():
     """Verify DuckDB SQL analytics suite and non-parametric statistical tests."""
-    X, y = load_dataset("data/fico_heloc.csv.gz", "RiskPerformance", invert_target=True)
+    X, y = load_dataset("data/raw/fico_heloc.csv.gz", "RiskPerformance", invert_target=True)
 
     sql_res = run_credit_risk_sql_suite(X, y, "sql/credit_risk_analytics.sql")
     assert set(sql_res.keys()) == {

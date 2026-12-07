@@ -134,8 +134,15 @@ def write_validation_report(
     scorecard_points_df: pd.DataFrame,
     sample_decisions_df: pd.DataFrame,
     quality_gate_results: list[dict[str, Any]],
+    vif_df: pd.DataFrame | None = None,
+    logit_diag: dict[str, Any] | None = None,
+    bootstrap_ci_df: pd.DataFrame | None = None,
+    calibrator_df: pd.DataFrame | None = None,
+    cost_cutoff_df: pd.DataFrame | None = None,
+    stress_df: pd.DataFrame | None = None,
+    fairness_audit: dict[str, Any] | None = None,
 ) -> Path:
-    """Write an executive-ready Bank Model Validation Report in Markdown + JSON metrics."""
+    """Write an executive-ready Credit Risk Data Science Validation Report in Markdown + JSON metrics."""
     reports_dir = output_dir / "reports"
     reports_dir.mkdir(parents=True, exist_ok=True)
 
@@ -150,9 +157,13 @@ def write_validation_report(
     gate_df = pd.DataFrame(quality_gate_results)
 
     sections = [
-        "# Credit Risk Scorecard — Model Validation Report",
+        "# Credit Risk Scorecard — Data Science Validation Report",
         "",
         f"**Overall Quality Gate Verdict:** `{verdict}`",
+        "",
+        "> **Scope & Governance Notice:** Evaluated on FICO HELOC (OpenML #45026, 10,000 applications). "
+        "No timestamp column exists for true Out-of-Time (OOT) validation, and no protected demographic attributes "
+        "exist in the dataset. Expected Loss / Profit scenarios use explicit parameterized retail banking assumptions.",
         "",
         "## 1. Dataset & Data Quality Overview",
         "",
@@ -166,37 +177,100 @@ def write_validation_report(
         "",
         _df_to_markdown(gate_df),
         "",
-        "## 3. Champion vs Challenger Benchmark",
+        "## 3. Champion vs Challenger Benchmark (Train / Validation / Locked Test)",
         "",
         _df_to_markdown(benchmark_df),
         "",
-        "## 4. Feature Selection (IV & WoE Multicollinearity)",
+    ]
+
+    if bootstrap_ci_df is not None:
+        sections += [
+            "## 4. Champion Test Set Bootstrap 95% Confidence Intervals",
+            "",
+            _df_to_markdown(bootstrap_ci_df),
+            "",
+        ]
+
+    sections += [
+        "## 5. Feature Selection (IV, WoE Correlation & Suppressor Pruning)",
         "",
         _df_to_markdown(feature_selection_table),
         "",
-        "## 5. Logistic Regression Statistical Diagnostics",
+        "## 6. Statistical & Regression Diagnostics",
         "",
         _df_to_markdown(reg_display),
         "",
-        "## 6. Population Stability (Train vs Test PSI)",
+    ]
+
+    if logit_diag is not None:
+        sections += [
+            f"- **Statsmodels MLE Log-Likelihood:** `{logit_diag['log_likelihood']}` (Null: `{logit_diag['null_log_likelihood']}`)",
+            f"- **McFadden Pseudo-R²:** `{logit_diag['mcfadden_pseudo_r2']}` | **AIC:** `{logit_diag['aic']}` | **BIC:** `{logit_diag['bic']}`",
+            f"- **Likelihood Ratio Test:** `LLR = {logit_diag['llr_statistic']}`, `p = {logit_diag['llr_p_value']:.2e}`",
+            "",
+        ]
+
+    if vif_df is not None:
+        sections += [
+            "### Multicollinearity Audit (VIF on WoE Features)",
+            "",
+            _df_to_markdown(vif_df),
+            "",
+        ]
+
+    sections += [
+        "## 7. Population Stability (Train vs Test PSI)",
         "",
         f"- **Master Scale Score PSI:** `{score_psi['psi']:.4f}` (`{score_psi['status']}`)",
         "",
         _df_to_markdown(feature_psi_df),
         "",
-        "## 7. Decile Calibration & Rank Ordering (Test Set)",
+        "## 8. Decile Calibration & Rank Ordering (Test Set)",
         "",
         _df_to_markdown(calibration_df),
         "",
-        "## 8. Credit Cutoff Strategy (Test Set)",
+    ]
+
+    if calibrator_df is not None:
+        sections += [
+            "### PD Calibration Benchmark (Fitted on Val → Evaluated on Locked Test)",
+            "",
+            _df_to_markdown(calibrator_df),
+            "",
+        ]
+
+    sections += [
+        "## 9. Credit Cutoff Strategy & Cost-Sensitive Expected Loss (Test Set)",
         "",
-        _df_to_markdown(cutoff_df),
+        _df_to_markdown(cost_cutoff_df if cost_cutoff_df is not None else cutoff_df),
         "",
-        "## 9. Sample Applicant Scoring & Reason Codes (Test Set)",
+    ]
+
+    if stress_df is not None:
+        sections += [
+            "## 10. Macroeconomic Stress Testing (Test Set)",
+            "",
+            _df_to_markdown(stress_df),
+            "",
+        ]
+
+    if fairness_audit is not None:
+        sections += [
+            "## 11. Fairness & Thin-File Segment Parity Audit",
+            "",
+            f"- **Note:** {fairness_audit['fairness_scope_note']}",
+            f"- **Thin-File vs Standard Approval Ratio:** `{fairness_audit['thin_vs_standard_approval_ratio']}`",
+            "",
+            _df_to_markdown(fairness_audit["segment_parity_table"]),
+            "",
+        ]
+
+    sections += [
+        "## 12. Sample Applicant Scoring & Reason Codes (Test Set)",
         "",
         _df_to_markdown(sample_decisions_df),
         "",
-        "## 10. Scorecard Points Table (PDO Master Scale)",
+        "## 13. Scorecard Points Table (PDO Master Scale)",
         "",
         _df_to_markdown(scorecard_points_df[["feature", "bin_index", "map", "woe", "coef", "Points"]].head(40)),
         "",

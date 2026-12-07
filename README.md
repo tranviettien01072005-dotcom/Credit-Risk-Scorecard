@@ -1,115 +1,92 @@
-# Credit Risk Scorecard — Modeling, Validation & Governance
+# Credit Risk Scorecard — Deep Data Science, Statistics & Explainable AI
 
-An end-to-end **Credit Risk Scorecard** modeling and validation framework designed for retail banking credit risk workflows (Basel/IRB-aligned), built on **Python 3.13**, `scikit-learn`, `optbinning`, `LightGBM`, and automated **GitHub Actions CI/CD**.
+An end-to-end **Credit Risk Data Science** research and modeling project built for retail banking credit decisioning — combining **SQL portfolio analytics (DuckDB)**, **statistical inference (`statsmodels`, `scipy`)**, **monotonic WoE Scorecard modeling**, **Champion–Challenger benchmarking with Optuna CV (Baseline LR, WoE Scorecard, XGBoost, LightGBM)**, **Explainable AI (SHAP, PDP, ICE, Reason Codes)**, **PD Calibration**, **Cost-Sensitive Expected Loss Cutoff Optimization**, and **Macroeconomic Stress Testing**.
 
-## Highlights
-
-- **Real Credit Bureau Dataset (`FICO HELOC`):** 10,000 home equity credit line applications across 22 bureau features, including real credit bureau special codes (`-9` No Bureau Record, `-8` No Usable Trades, `-7` Condition Not Met) handled explicitly via dedicated special bins.
-- **2-Stage Monotonic Binning & Feature Selection:** Decision Tree pre-bucketing followed by constrained `OptimalBucketer` (enforcing monotonic event rates and minimum bin size), paired with **Information Value (IV)** and **WoE multicollinearity** filtering.
-- **Interpretable Champion vs Challenger Benchmark:** Compares a transparent **WoE + Logistic Regression Scorecard** (with statistical `Std.Err`, `z`, and `p-values`) against a regularized **LightGBM** challenger across Train / Validation / Test splits.
-- **PDO Master Scale & Reason Codes:** Converts log-odds into a Master Scale credit score (`PDO=20`, `ref_score=600`, `ref_odds=1:1`), assigns **Risk Grades (A–E)** and credit decisions (`Approve` / `Manual Review` / `Reject`), and generates per-applicant **Adverse Reason Codes**.
-- **Banking Validation & Governance Artifacts:** Automatically outputs `model_validation_report.md`, `buckets.yml` (binning audit trail), `scorecard_points.csv`, `validation_metrics.json`, and interactive Plotly diagnostic charts (ROC, KS Curve, Score Distribution, Decile Calibration).
-- **Automated CI/CD Quality Gates:** GitHub Actions enforces Ruff lint/formatting, cross-version unit & integration tests (Python 3.12 & 3.13), and automated model quality gates (`Test AUC >= 0.74`, `Test KS >= 0.35`, `Score PSI < 0.25`).
+> **Governance & Honesty Notice:** This is an analytical research project on the public **FICO HELOC** dataset (`OpenML #45026`). It does **not** claim regulatory Basel/IRB certification, does **not** fabricate Out-of-Time (OOT) timestamps or protected demographic attributes, and explicitly states all illustrative portfolio assumptions (`EAD`, `LGD`, `Margin`) used in Expected Loss calculations.
 
 ---
 
-## Architecture
+## Key Research Findings (Locked Held-Out Test Set — FICO HELOC)
 
-```text
-data/fico_heloc.csv.gz + configs/scorecard_config.yaml
-  │
-  ▼
-1. Data & Stratified Split (60% Train / 20% Val / 20% Test)  [credit_scorecard/data.py]
-   └─ Extracts credit bureau special codes (-9, -8, -7) & data quality summary
-  │
-  ▼
-2. Feature Selection & 2-Stage Monotonic Bucketing           [credit_scorecard/modeling.py]
-   ├─ DecisionTreeBucketer (pre-bins) → OptimalBucketer (monotonic final bins)
-   └─ Filters low-IV (< 0.02) and high-WoE-correlation (> 0.75) variables
-  │
-  ▼
-3. Champion vs Challenger Modeling                           [credit_scorecard/modeling.py]
-   ├─ Champion: WOEEncoder → LogisticRegression(p-values) → ScoreCardPoints (PDO)
-   └─ Challenger: LightGBM with early stopping on Validation set
-  │
-  ▼
-4. Validation, Governance Export & Quality Gates             [credit_scorecard/metrics.py, reporting.py, cli.py]
-   ├─ Metrics: ROC-AUC, Gini, KS, Brier, Feature & Score PSI, Decile Calibration, Cutoff Table
-   └─ Outputs: artifacts/reports/model_validation_report.md, buckets.yml, scorecard_points.csv, plots/*.html
-```
+Strict **60% Train / 20% Validation / 20% Locked Test** protocol (all feature selection, binning, suppressor pruning, and Optuna 5-Fold CV tuning occur strictly inside `X_train`; calibration & cutoff selection on `X_val`; final unbiased evaluation on locked `X_test`):
+
+| Model | Train AUC | Test AUC | Overfit Gap | Test Gini | Test KS | Test PR-AUC | Test Brier | Test ECE |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Baseline (Raw Logistic) | 0.8008 | 0.7916 | 0.0092 | 0.5832 | 0.4420 | 0.7789 | 0.1863 | 0.0275 |
+| **Champion (WoE Scorecard)** | **0.8097** | **0.7950** | **0.0147** | **0.5900** | **0.4570** | **0.7740** | **0.1845** | **0.0182** |
+| Challenger (XGBoost Optuna) | 0.8237 | 0.7933 | 0.0304 | 0.5865 | 0.4510 | 0.7695 | 0.1851 | 0.0171 |
+| Challenger (LightGBM Optuna) | 0.8301 | 0.7912 | 0.0389 | 0.5824 | 0.4470 | 0.7698 | 0.1859 | 0.0131 |
+
+- **Bootstrap 95% CI (Champion Test):** `ROC-AUC = 0.7954 [0.7757, 0.8146]`, `Gini = 0.5907 [0.5513, 0.6291]`, `KS = 0.4633 [0.4270, 0.4990]`.
+- **Statistical Rigor:** All 13 final WoE features have **strictly positive coefficients** (0 suppressors), **VIF < 5.0** (max `4.297`), `McFadden Pseudo-R² = 0.2307`, and `Hosmer-Lemeshow p = 0.4415` (naturally well-calibrated without needing post-hoc Platt/Isotonic distortion).
+- **Macro Stress Testing:** Under Severe Recession shocks, Mean PD jumps `+1,226 bps`, Expected Loss increases `+52.08%`, and Score PSI reaches `0.2737 (Drift)`.
+
+Full executive analysis: **[docs/DATA_SCIENCE_REPORT.md](docs/DATA_SCIENCE_REPORT.md)**.
 
 ---
 
-## Benchmark Results (FICO HELOC Held-Out Test Set)
+## Executed Research Notebooks
 
-| Model | Test ROC-AUC | Test Gini | Test KS | Brier Score | Score PSI (Train vs Test) | Interpretability |
-| --- | :---: | :---: | :---: | :---: | :---: | --- |
-| **Champion (WoE Scorecard)** | **0.7941** | **0.5882** | **0.4550** | **0.1849** | **0.0058 (`Stable`)** | Full (Monotonic bins + PDO points + Reason Codes) |
-| Challenger (LightGBM) | 0.7960 | 0.5919 | 0.4530 | 0.1840 | N/A | Black-box (requires post-hoc SHAP) |
+All 4 Jupyter notebooks reuse `credit_scorecard/` (zero duplicate code) and are committed with executed outputs and embedded figures:
 
-- The Champion Scorecard matches LightGBM's out-of-sample discrimination (**KS 0.455 vs 0.453**) while remaining fully monotonic, auditable via `buckets.yml`, and compliant with regulatory explainability requirements.
-
----
-
-## Quickstart
-
-Requires [uv](https://docs.astral.sh/uv/) and Python `3.11`–`3.13`.
-
-```bash
-# 1. Install dependencies (Python 3.13 + dev tools)
-uv sync --python 3.13 --extra dev
-
-# 2. Run end-to-end training, benchmarking & validation report generation
-uv run python -m credit_scorecard.cli train --config configs/scorecard_config.yaml
-
-# 3. Run unit, integration & model quality tests
-uv run pytest --ignore=tests/test_docstring.py --ignore=tests/test_manual_bucketer_app.py
-
-# 4. Run linter & formatter check
-uv run ruff check credit_scorecard tests/test_credit_scorecard.py
-uv run ruff format --check credit_scorecard tests/test_credit_scorecard.py
-```
-
-Or use the included `Makefile`:
-
-```bash
-make install
-make train
-make test
-make lint
-```
+1. **[`notebooks/01_eda_sql_and_statistics.ipynb`](notebooks/01_eda_sql_and_statistics.ipynb)** — Data quality, special bureau codes (`-9/-8/-7`), **DuckDB SQL analytics** (`sql/credit_risk_analytics.sql`: CTEs, JOINs, `NTILE`/`LAG`/`DENSE_RANK`/`SUM() OVER`), univariate/multivariate plots, Mann-Whitney U & 2-sample KS tests with Benjamini-Hochberg FDR.
+2. **[`notebooks/02_feature_engineering_and_scorecard.ipynb`](notebooks/02_feature_engineering_and_scorecard.ipynb)** — 2-stage monotonic binning (`BucketingProcess`), IV & WoE correlation filtering, iterative suppressor pruning, `statsmodels` MLE diagnostics, VIF audit, **Permutation Importance**, **Ablation Study**, and PDO Scorecard Points table.
+3. **[`notebooks/03_champion_challenger_and_xai.ipynb`](notebooks/03_champion_challenger_and_xai.ipynb)** — 4-model **Champion–Challenger** benchmark with **Optuna 5-Fold CV**, Bootstrap 95% CIs, **Global/Local SHAP** (`LinearExplainer` + `TreeExplainer`), and **PDP / ICE** curves.
+4. **[`notebooks/04_calibration_decisioning_and_stress_testing.ipynb`](notebooks/04_calibration_decisioning_and_stress_testing.ipynb)** — **PD Calibration** (Raw vs Platt vs Isotonic), Reliability Diagram, **Cost-Sensitive Cutoff & Expected Loss (`EL = PD × LGD × EAD`)**, **Macro Stress Testing**, and honest **Fairness / Thin-File Segment Parity Audit**.
 
 ---
 
 ## Project Structure
 
 ```text
-├── .github/
-│   ├── workflows/ci.yml           # CI/CD: Lint → Matrix Pytest (3.12/3.13) → Model Quality Gate
-│   └── dependabot.yml             # Weekly dependency & action security updates
-├── configs/
-│   └── scorecard_config.yaml      # Reproducible YAML config (binning, IV/corr, PDO, risk grades, gates)
-├── credit_scorecard/              # End-to-end modeling, validation, reporting & CLI package
-│   ├── data.py
-│   ├── metrics.py
-│   ├── modeling.py
-│   ├── reporting.py
-│   └── cli.py
-├── data/
-│   └── fico_heloc.csv.gz          # FICO HELOC credit bureau dataset (10,000 rows, 22 features)
-├── skorecard/                     # Modernized & bug-fixed bucketing/scorecard engine (Python 3.13, sklearn 1.6, pandas 2.3)
-├── tests/                         # Unit tests, sklearn compatibility checks & model quality tests
-├── docs/                          # API docs, how-tos, and tutorials
-├── pyproject.toml                 # Packaging, Ruff, and Pytest configuration
-└── Makefile
+├── configs/scorecard_config.yaml         # Reproducible YAML config (binning, IV/corr, PDO, Optuna, business assumptions)
+├── sql/credit_risk_analytics.sql         # DuckDB SQL analytics (CTEs, JOINs, Window Functions)
+├── credit_scorecard/                     # Research & modeling package
+│   ├── data.py                           # Stratified 60/20/20 split, target alignment, special-code handling
+│   ├── sql_analytics.py                  # DuckDB SQL suite runner
+│   ├── statistics.py                     # Mann-Whitney U / KS + FDR, VIF, statsmodels Logit, Hosmer-Lemeshow, Bootstrap CIs
+│   ├── metrics.py                        # AUC, Gini, KS, PR-AUC, Brier, Log Loss, ECE, PSI, Calibration & Cutoff tables
+│   ├── modeling.py                       # Baseline LR, Champion WoE Scorecard (suppressor pruning), Optuna XGBoost/LightGBM, Ablation
+│   ├── explainability.py                 # SHAP (Linear & Tree), PDP & ICE
+│   ├── decisioning.py                    # PD Calibration, Cost-Sensitive Expected Loss, Stress Testing, Fairness Audit
+│   ├── reporting.py                      # Automated Markdown validation report + interactive Plotly diagnostics
+│   └── cli.py                            # End-to-end CLI & quality gates
+├── notebooks/                            # 4 executed Jupyter research notebooks
+├── data/fico_heloc.csv.gz                # FICO HELOC dataset (OpenML #45026, 10,000 rows, 22 features)
+├── skorecard/                            # Modernized & bug-fixed bucketing/scorecard engine (Python 3.13, sklearn 1.6, pandas 2.3)
+├── docs/DATA_SCIENCE_REPORT.md           # Technical Data Science & Business Recommendations report
+├── tests/                                # Unit, integration, sklearn-compat & model quality tests
+└── .github/workflows/ci.yml              # GitHub Actions CI: Ruff lint → Matrix Pytest (3.12/3.13) → Model Validation Gate
 ```
 
 ---
 
-## CI/CD Pipeline
+## Quickstart
 
-Every push or pull request to `main` triggers three automated quality gates in `.github/workflows/ci.yml`:
+Requires [uv](https://docs.astral.sh/uv/) and Python `3.11`–`3.13`:
 
-1. **Lint & Format (`lint`):** Runs `ruff check` and `ruff format --check`.
-2. **Test Matrix (`test`):** Runs the full `pytest` suite with coverage on **Python 3.12** and **Python 3.13**.
-3. **Model Validation Gate (`model-validation`):** Executes the end-to-end training pipeline on `FICO HELOC`, fails the build if any risk threshold regresses (`AUC`, `KS`, `PSI`), and uploads the Markdown validation report, `buckets.yml`, `scorecard_points.csv`, and Plotly charts as CI artifacts.
+```bash
+# Install dependencies (Python 3.13 + dev/notebook tools)
+uv sync --python 3.13 --extra dev
+
+# Run full 4-model training, statistical diagnostics & validation report
+uv run python -m credit_scorecard.cli train --config configs/scorecard_config.yaml
+
+# Run full unit & integration test suite
+uv run pytest --ignore=tests/test_docstring.py --ignore=tests/test_manual_bucketer_app.py
+
+# Run Ruff lint & format check
+uv run ruff check credit_scorecard tests/test_credit_scorecard.py
+uv run ruff format --check credit_scorecard tests/test_credit_scorecard.py
+```
+
+---
+
+## Attribution, Data Source & Personal Contributions
+
+- **Upstream Core Engine (`skorecard/`):** Adapted from the open-source `skorecard` library (originally created by ING Bank, **MIT License**).
+- **Dataset:** **FICO Explainable Machine Learning Challenge — HELOC** via OpenML (`data_id=45026`, 10,000 applications).
+- **Personal Contributions in This Project:**
+  1. **Core Audit & Modernization (`skorecard/`):** Fixed critical `ScoreCardPoints` WoE ordinal-key mismatch bug (which misaligned Master Scale points with PD), fixed `LogisticRegression` Fisher covariance `sample_weight` & regularization warning, fixed `report.py` IV formula & log guard, fixed `OrdinalCategoricalBucketer` index misalignment, mutable default arguments, and migrated the entire package to **Python 3.13, `pandas 2.3`, and `scikit-learn 1.6`** (`__sklearn_tags__` & MRO).
+  2. **End-to-End Credit Risk Data Science Package (`credit_scorecard/` + `sql/`):** Built the DuckDB SQL analytics suite, non-parametric hypothesis testing + FDR, VIF & `statsmodels` MLE diagnostics, iterative suppressor pruning, 4-model Champion–Challenger benchmark with leak-free Optuna 5-Fold CV, permutation importance & ablation study, SHAP/PDP/ICE explainability, PD calibration benchmark, cost-sensitive Expected Loss cutoff optimization, macroeconomic stress testing, and honest thin-file fairness audit.
+  3. **Reproducible Research & CI/CD:** Authored and executed 4 research Jupyter notebooks, the technical Data Science report, unit/integration/quality-gate tests, and automated GitHub Actions CI/CD.

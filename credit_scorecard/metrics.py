@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score, roc_curve
+from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score, roc_curve
 
 
 def compute_ks_statistic(y_true: np.ndarray | pd.Series, y_prob: np.ndarray | pd.Series) -> tuple[float, float]:
@@ -20,6 +20,25 @@ def compute_ks_statistic(y_true: np.ndarray | pd.Series, y_prob: np.ndarray | pd
     return float(ks_values[max_idx]), float(thresholds[max_idx])
 
 
+def compute_ece(
+    y_true: np.ndarray | pd.Series,
+    y_prob: np.ndarray | pd.Series,
+    *,
+    n_bins: int = 10,
+) -> float:
+    """Compute Expected Calibration Error (ECE) across equal-width probability bins."""
+    y_arr = np.asarray(y_true, dtype=int)
+    p_arr = np.clip(np.asarray(y_prob, dtype=float), 0.0, 1.0)
+    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    ece = 0.0
+    n = max(len(y_arr), 1)
+    for i in range(n_bins):
+        mask = (p_arr >= edges[i]) & (p_arr <= edges[i + 1] if i == n_bins - 1 else p_arr < edges[i + 1])
+        if mask.any():
+            ece += (mask.sum() / n) * abs(y_arr[mask].mean() - p_arr[mask].mean())
+    return float(ece)
+
+
 def compute_classification_metrics(
     y_true: np.ndarray | pd.Series,
     y_prob: np.ndarray | pd.Series,
@@ -30,17 +49,21 @@ def compute_classification_metrics(
 
     auc = float(roc_auc_score(y_true_arr, y_prob_arr))
     gini = 2.0 * auc - 1.0
+    pr_auc = float(average_precision_score(y_true_arr, y_prob_arr))
     ks, ks_threshold = compute_ks_statistic(y_true_arr, y_prob_arr)
     brier = float(brier_score_loss(y_true_arr, y_prob_arr))
     ll = float(log_loss(y_true_arr, y_prob_arr))
+    ece = compute_ece(y_true_arr, y_prob_arr)
 
     return {
         "roc_auc": round(auc, 4),
         "gini": round(gini, 4),
+        "pr_auc": round(pr_auc, 4),
         "ks": round(ks, 4),
         "ks_threshold": round(ks_threshold, 4),
         "brier_score": round(brier, 4),
         "log_loss": round(ll, 4),
+        "ece": round(ece, 4),
         "default_rate": round(float(np.mean(y_true_arr)), 4),
     }
 

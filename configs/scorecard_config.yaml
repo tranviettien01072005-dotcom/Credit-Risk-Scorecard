@@ -42,4 +42,14 @@ quality_gates:
   min_test_ks: 0.35
   max_score_psi: 0.25
 
+tuning:
+  optuna_trials: 10
+  cv_splits: 5
+
+business:
+  ead_usd: 10000.0
+  lgd: 0.45
+  profit_margin_good: 0.12
+  approval_cutoff: 610
+
 output_dir: artifacts

@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import pandas as pd
 import scipy
@@ -139,9 +141,18 @@ class LogisticRegression(lm.LogisticRegression):
         else:
             X_design = X
 
+        if self.penalty is not None and self.C < 1e4:
+            warnings.warn(
+                "Fisher covariance standard errors assume unregularized MLE; "
+                f"regularization (penalty={self.penalty!r}, C={self.C}) may bias Std.Err and p-values.",
+                UserWarning,
+            )
+
         p = np.prod(predProbs, axis=1)
+        if sample_weight is not None:
+            p = p * np.asarray(sample_weight, dtype=float)
         self.cov_matrix_ = np.linalg.inv((X_design * p[..., np.newaxis]).T @ X_design)
-        std_err = np.sqrt(np.diag(self.cov_matrix_)).reshape(1, -1)
+        std_err = np.sqrt(np.maximum(np.diag(self.cov_matrix_), 0.0)).reshape(1, -1)
 
         # In case fit_intercept is set to True, then in the std_error array
         # Index 0 corresponds to the intercept, from index 1 onwards it relates to the coefficients

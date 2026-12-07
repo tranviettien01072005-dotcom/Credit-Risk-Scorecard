@@ -124,10 +124,12 @@ def build_bucket_table(
 
     event_percentage = (stats["Event"] + epsilon) / (stats["Event"].sum() + 2 * epsilon)
     non_event_percentage = (stats["Non-event"] + epsilon) / (stats["Non-event"].sum() + 2 * epsilon)
-    stats["WoE"] = (event_percentage / non_event_percentage).apply(lambda x: np.log(x))
+    ratio = event_percentage / non_event_percentage
+    stats["WoE"] = np.where(ratio > 0, np.log(np.where(ratio > 0, ratio, 1.0)), np.nan)
     stats.loc[stats["Count"] == 0, "WoE"] = np.nan
 
-    stats["IV"] = abs((stats["% Non-event"] - stats["% Event"]) * stats["WoE"])
+    # IV = sum((%Event - %Non-event) * ln(%Event / %Non-event)), mathematically >= 0
+    stats["IV"] = (stats["% Event"] - stats["% Non-event"]) * stats["WoE"]
 
     stats["% Event"] = np.round(100 * stats["% Event"], 2)
     stats["% Non-event"] = np.round(100 * stats["% Non-event"], 2)

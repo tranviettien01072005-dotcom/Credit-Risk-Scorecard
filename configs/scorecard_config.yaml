@@ -1,0 +1,45 @@
+dataset:
+  path: data/fico_heloc.csv.gz
+  target_col: RiskPerformance
+  invert_target: true  # In OpenML FICO HELOC (45026), RiskPerformance=1 is Good; invert so 1=Bad/Default
+  special_codes:
+    NoBureauRecord: [-9]
+    NoUsableTrades: [-8]
+    ConditionNotMet: [-7]
+
+split:
+  val_size: 0.20
+  test_size: 0.20
+  random_state: 42
+
+bucketing:
+  prebucket_max_bins: 25
+  prebucket_min_bin_size: 0.02
+  final_max_bins: 6
+  final_min_bin_size: 0.05
+  monotonic_trend: auto_asc_desc
+
+feature_selection:
+  min_iv: 0.02
+  max_corr: 0.75
+
+scorecard:
+  pdo: 20
+  ref_score: 600
+  ref_odds: 1
+  lr_C: 1000000.0
+  lr_max_iter: 1000
+
+risk_grades:
+  - {grade: A, min_score: 640, decision: Approve}
+  - {grade: B, min_score: 610, decision: Approve}
+  - {grade: C, min_score: 580, decision: Manual Review}
+  - {grade: D, min_score: 550, decision: Manual Review}
+  - {grade: E, min_score: -9999, decision: Reject}
+
+quality_gates:
+  min_test_auc: 0.74
+  min_test_ks: 0.35
+  max_score_psi: 0.25
+
+output_dir: artifacts
